@@ -10,7 +10,10 @@ import java.security.MessageDigest;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.http.server.RequestPath;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
 public class InternalAuthFilter extends OncePerRequestFilter {
@@ -22,6 +25,9 @@ public class InternalAuthFilter extends OncePerRequestFilter {
     public static final String SESSION_ID = "X-Session-Id";
 
     static final int MIN_SECRET_LENGTH = 32;
+
+    private static final String VERIFIED_INTERNAL_TOKEN = InternalAuthFilter.class.getName() + ".verified";
+    private static final PathPattern INTERNAL_PATH = PathPatternParser.defaultInstance.parse("/internal/**");
 
     // 게이트웨이 Swagger가 /v3/api-docs를 시크릿 없이 가져가고, 헬스체크도 헤더 없이 온다
     private static final List<String> SKIPPED_PREFIXES = List.of("/actuator", "/v3/api-docs", "/swagger-ui");
@@ -53,8 +59,7 @@ public class InternalAuthFilter extends OncePerRequestFilter {
         String accountType = request.getHeader(ACCOUNT_TYPE);
 
         // 게이트웨이는 비로그인 요청에 시크릿을 붙이지 않는다(결정 34).
-        // /internal/** 서비스 간 호출도 헤더 없이 온다. 게이트웨이가 라우팅하지 않아 내부망에서만 닿기 때문이다
-        if (token == null && userId == null && accountType == null) {
+        if (!isInternalRequest(request) && token == null && userId == null && accountType == null) {
             chain.doFilter(request, response);
             return;
         }
@@ -73,7 +78,21 @@ public class InternalAuthFilter extends OncePerRequestFilter {
             }
             request.setAttribute(CurrentAccount.ATTRIBUTE, account.get());
         }
+        request.setAttribute(VERIFIED_INTERNAL_TOKEN, Boolean.TRUE);
         chain.doFilter(request, response);
+    }
+
+    static boolean hasVerifiedToken(HttpServletRequest request) {
+        return Boolean.TRUE.equals(request.getAttribute(VERIFIED_INTERNAL_TOKEN));
+    }
+
+    static boolean isInternalRequest(HttpServletRequest request) {
+        return INTERNAL_PATH.matches(RequestPath.parse(request.getRequestURI(), request.getContextPath())
+                .pathWithinApplication());
+    }
+
+    static boolean isInternalMapping(String pattern) {
+        return pattern.equals("/internal") || pattern.startsWith("/internal/");
     }
 
     // 게이트웨이는 두 헤더를 항상 함께, 정해진 형식으로 보낸다. 어긋나면 게이트웨이가 보낸 값이 아니다.
