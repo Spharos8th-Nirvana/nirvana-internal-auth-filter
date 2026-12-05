@@ -214,9 +214,10 @@ class InternalAuthFilterTest {
     // ---- 서비스 간 호출 (/internal/**)
 
     @Test
-    void allowsInternalApiWithoutHeaders() throws Exception {
+    void rejectsInternalApiWithoutAccount() throws Exception {
         mvc.perform(get("/internal/profiles/x"))
-                .andExpect(status().isOk());
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("UNAUTHORIZED"));
     }
 
     @Test
@@ -291,21 +292,25 @@ class InternalAuthFilterTest {
             return Map.of("account", account == null ? "anonymous" : account.accountId().toString());
         }
 
+        @RequireAccountType({AccountType.USER, AccountType.OPERATOR, AccountType.ADMIN})
         @GetMapping("/api/v1/me")
         CurrentAccount me(@LoginAccount CurrentAccount account) {
             return account;
         }
 
+        @RequireAccountType({AccountType.USER, AccountType.OPERATOR, AccountType.ADMIN})
         @GetMapping("/api/v1/no-annotation")
         CurrentAccount noAnnotation(CurrentAccount account) {
             return account;
         }
 
+        @RequireAccountType({AccountType.USER, AccountType.OPERATOR, AccountType.ADMIN})
         @GetMapping("/internal/profiles/x")
         Map<String, String> internal() {
             return Map.of("ok", "true");
         }
 
+        @PublicAccess
         @GetMapping({"/actuator/health", "/v3/api-docs", "/actuatorX"})
         Map<String, String> skipped() {
             return Map.of("ok", "true");
