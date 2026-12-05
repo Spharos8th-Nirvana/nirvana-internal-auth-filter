@@ -2,7 +2,6 @@ package com.nirvana.example.internalauth;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import java.util.Arrays;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -11,7 +10,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.MethodParameter;
 import org.springframework.core.Ordered;
-import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.web.bind.support.WebDataBinderFactory;
 import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.context.request.RequestAttributes;
@@ -70,23 +68,21 @@ public class InternalAuthConfiguration implements WebMvcConfigurer {
 
     static class AccountTypeInterceptor implements HandlerInterceptor {
 
+        private final EndpointAccessPolicyResolver policies = new EndpointAccessPolicyResolver();
+
         @Override
         public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
             if (!(handler instanceof HandlerMethod method)) {
                 return true;
             }
-            RequireAccountType required = method.getMethodAnnotation(RequireAccountType.class);
-            if (required == null) {
-                // getAnnotation()은 부모 클래스·인터페이스에 붙인 애너테이션을 못 찾아 제한 없이 통과시킨다
-                required = AnnotatedElementUtils.findMergedAnnotation(method.getBeanType(), RequireAccountType.class);
-            }
-            if (required == null) {
+            var policy = policies.resolve(method);
+            if (policy.access() != EndpointAccessPolicyResolver.Access.PROTECTED) {
                 return true;
             }
             if (!(request.getAttribute(CurrentAccount.ATTRIBUTE) instanceof CurrentAccount account)) {
                 throw new InternalAuthException(InternalAuthException.Reason.UNAUTHORIZED);
             }
-            if (Arrays.stream(required.value()).noneMatch(type -> type == account.accountType())) {
+            if (!policy.accountTypes().contains(account.accountType())) {
                 throw new InternalAuthException(InternalAuthException.Reason.FORBIDDEN);
             }
             return true;

@@ -31,7 +31,7 @@
 
 ### 1. 파일 복사
 
-`src/main/java/com/nirvana/example/internalauth/`의 파일 7개를 서비스로 복사하고 패키지 이름을 바꾼다.
+`src/main/java/com/nirvana/example/internalauth/`의 파일 9개를 서비스로 복사하고 패키지 이름을 바꾼다.
 예: `com.nirvana.member.auth`
 
 | 파일 | 역할 |
@@ -42,6 +42,8 @@
 | `AccountType.java` | `USER`, `OPERATOR`, `ADMIN` |
 | `LoginAccount.java` | 컨트롤러 파라미터용 애너테이션 |
 | `RequireAccountType.java` | 계정 유형 제한 애너테이션 |
+| `PublicAccess.java` | 공개 API 선언 애너테이션 |
+| `EndpointAccessPolicyResolver.java` | 메서드·클래스 접근 정책 해석 |
 | `InternalAuthException.java` | 실패 사유 (`INVALID_INTERNAL_TOKEN`, `UNAUTHORIZED`, `FORBIDDEN`) |
 
 의존성 추가는 없다. `spring-boot-starter-webmvc`만 있으면 된다.
@@ -91,6 +93,7 @@ public ApiResponse<ProfileResponse> me(@LoginAccount CurrentAccount account) {
 }
 
 // 공개 조회. 로그인했으면 account가 있고, 아니면 null
+@PublicAccess
 @GetMapping("/api/v1/temples/{templeUuid}")
 public ApiResponse<TempleResponse> get(@PathVariable UUID templeUuid,
                                        @LoginAccount(required = false) CurrentAccount account) { ... }

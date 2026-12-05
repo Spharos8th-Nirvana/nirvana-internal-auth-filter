@@ -190,6 +190,12 @@ class InternalAuthFilterTest {
     }
 
     @Test
+    void allowsAnonymousRequestWhenMethodOverridesProtectedClass() throws Exception {
+        mvc.perform(get("/api/v1/temple-staff/public"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     void prefersMethodAccountTypeOverClass() throws Exception {
         mvc.perform(fromGateway(get("/api/v1/temple-staff/report"), USER, "ADMIN"))
                 .andExpect(status().isOk());
@@ -279,6 +285,7 @@ class InternalAuthFilterTest {
     @RestController
     static class SampleController {
 
+        @PublicAccess
         @GetMapping("/api/v1/public")
         Map<String, String> publicApi(@LoginAccount(required = false) CurrentAccount account) {
             return Map.of("account", account == null ? "anonymous" : account.accountId().toString());
@@ -311,6 +318,12 @@ class InternalAuthFilterTest {
 
         @GetMapping("/api/v1/temple-staff")
         Map<String, String> list() {
+            return Map.of("ok", "true");
+        }
+
+        @PublicAccess
+        @GetMapping("/api/v1/temple-staff/public")
+        Map<String, String> publicApi() {
             return Map.of("ok", "true");
         }
 
