@@ -14,24 +14,24 @@
 
 | 받은 헤더 | 결과 |
 |---|---|
-| 세 헤더 모두 없음 (비로그인) | 통과. `@LoginAccount`가 필요한 API는 401 `UNAUTHORIZED` |
+| 세 헤더 모두 없음 (비로그인) | 공개 정책은 통과. 보호·미선언 정책은 401 `UNAUTHORIZED` |
 | 시크릿 맞음 + `X-User-Id`·`X-Account-Type` | 통과. 요청자 저장 |
 | 위 경우에 `X-Session-Id`(JWT `sid`)도 있음 | 통과. `account.sessionId()`에 저장. 없거나 형식이 틀리면 `null`이고 막지 않는다 |
-| `/internal/**` 서비스 간 호출 (헤더 없음) | 통과. 게이트웨이가 라우팅하지 않고 서비스 포트가 외부에 열려 있지 않아 내부망에서만 닿는다 |
+| `/internal/**` | MVC 접근 정책 검사 대상. 사용자 계정과 별도의 서비스 인증은 후속 적용 |
 | 시크릿 없음·다름, 신원 헤더 형식 틀림, 둘 중 하나만 있음 | 401 `INVALID_INTERNAL_TOKEN` (게이트웨이를 거치지 않은 요청) |
 | `@RequireAccountType`과 계정 유형이 다름 | 403 `FORBIDDEN` |
-| `/actuator/**`, `/v3/api-docs/**`, `/swagger-ui/**` | 검사 안 함 |
+| Actuator·OpenAPI·Swagger·기본 오류 처리 | 프레임워크 핸들러는 MVC 정책 검사에서 제외. 같은 경로의 업무 컨트롤러도 정책 선언 필요 |
 
 - 게이트웨이는 비로그인 요청에 시크릿을 **붙이지 않는다**(결정 34). 그래서 공개 조회는 헤더 없이 온다.
 - 게이트웨이 Swagger가 각 서비스의 `/v3/api-docs`를 시크릿 없이 가져간다. 그래서 검사하지 않는다.
 - "이 사찰의 OWNER인가", "내 예약인가"처럼 DB를 봐야 하는 확인은 이 필터가 하지 않는다. 서비스 로직에서 `account.accountId()`로 확인한다.
-- **서비스 포트는 외부에 열지 않는다.** `/internal/**`은 이것을 전제로 헤더 없이 통과한다. 배포 워크플로에서는 `-p` 없이 `--network nirvana`만 쓰거나, `-p 127.0.0.1:포트:포트`처럼 로컬 주소에만 연다(현재 auth·member 개발 서버 워크플로는 후자). 새 서비스 워크플로를 만들 때 `-p 8081:8081`처럼 열지 않는다.
+- **서비스 포트는 외부에 열지 않는다.** 내부 경로와 PG 웹훅에도 접근 정책이 필요하다. PG 웹훅의 PG 인증은 서비스에서 검증한다.
 
 ## 적용 방법
 
 ### 1. 파일 복사
 
-`src/main/java/com/nirvana/example/internalauth/`의 파일 9개를 서비스로 복사하고 패키지 이름을 바꾼다.
+`src/main/java/com/nirvana/example/internalauth/`의 파일 10개를 서비스로 복사하고 패키지 이름을 바꾼다.
 예: `com.nirvana.member.auth`
 
 | 파일 | 역할 |
@@ -44,6 +44,7 @@
 | `RequireAccountType.java` | 계정 유형 제한 애너테이션 |
 | `PublicAccess.java` | 공개 API 선언 애너테이션 |
 | `EndpointAccessPolicyResolver.java` | 메서드·클래스 접근 정책 해석 |
+| `EndpointAccessPolicyValidator.java` | 기동 시 MVC 접근 정책 검사 |
 | `InternalAuthException.java` | 실패 사유 (`INVALID_INTERNAL_TOKEN`, `UNAUTHORIZED`, `FORBIDDEN`) |
 
 의존성 추가는 없다. `spring-boot-starter-webmvc`만 있으면 된다.
@@ -85,8 +86,13 @@ INTERNAL_TOKEN_SECRET=<게이트웨이와 같은 값, 32자 이상>
 
 ### 4. 컨트롤러에서 쓰기
 
+업무 API는 클래스 또는 메서드에 `@PublicAccess` 또는 `@RequireAccountType`을 선언한다.
+기동에 실패하면 로그의 컨트롤러, 메서드, HTTP Method, URI와 실패 원인을 확인한다.
+메서드 정책은 클래스 정책보다 우선하고, 같은 위치의 중복 선언과 빈 계정 유형 배열은 허용하지 않는다.
+
 ```java
 // 로그인 필요. 비로그인이면 401
+@RequireAccountType({AccountType.USER, AccountType.OPERATOR, AccountType.ADMIN})
 @GetMapping("/api/v1/profiles/me")
 public ApiResponse<ProfileResponse> me(@LoginAccount CurrentAccount account) {
     return ApiResponse.ok(ProfileResponse.from(profiles.findActiveProfile(account.accountId())));
@@ -137,5 +143,5 @@ public ApiResponse<...> report(...) { ... }
 
 ## 검증
 
-이 폴더에서 `./gradlew test`를 돌리면 위 표의 모든 경우를 확인한다(테스트 25개).
+이 폴더에서 `./gradlew test`를 돌리면 접근 정책과 필터 동작을 확인한다.
 서비스에 적용한 뒤에는 `InternalAuthFilterTest.java`를 참고해 서비스 테스트에도 같은 경우를 넣는다.

@@ -6,6 +6,8 @@ import java.util.List;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.MethodParameter;
@@ -20,9 +22,18 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
 import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 @Configuration(proxyBeanMethods = false)
 public class InternalAuthConfiguration implements WebMvcConfigurer {
+
+    private final EndpointAccessPolicyResolver policies = new EndpointAccessPolicyResolver();
+
+    @Bean
+    SmartInitializingSingleton endpointAccessPolicyValidator(
+            @Qualifier("requestMappingHandlerMapping") ObjectProvider<RequestMappingHandlerMapping> mappings) {
+        return () -> new EndpointAccessPolicyValidator(mappings.getObject(), policies).afterSingletonsInstantiated();
+    }
 
     @Bean
     FilterRegistrationBean<InternalAuthFilter> internalAuthFilter(
@@ -41,7 +52,7 @@ public class InternalAuthConfiguration implements WebMvcConfigurer {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(new AccountTypeInterceptor());
+        registry.addInterceptor(new AccountTypeInterceptor(policies));
     }
 
     static class LoginAccountResolver implements HandlerMethodArgumentResolver {
@@ -68,15 +79,22 @@ public class InternalAuthConfiguration implements WebMvcConfigurer {
 
     static class AccountTypeInterceptor implements HandlerInterceptor {
 
-        private final EndpointAccessPolicyResolver policies = new EndpointAccessPolicyResolver();
+        private final EndpointAccessPolicyResolver policies;
+
+        AccountTypeInterceptor(EndpointAccessPolicyResolver policies) {
+            this.policies = policies;
+        }
 
         @Override
         public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
-            if (!(handler instanceof HandlerMethod method)) {
+            if (!(handler instanceof HandlerMethod method) || EndpointAccessPolicyValidator.isFrameworkHandler(method)) {
                 return true;
             }
             var policy = policies.resolve(method);
-            if (policy.access() != EndpointAccessPolicyResolver.Access.PROTECTED) {
+            if (policy.access() == EndpointAccessPolicyResolver.Access.UNDECLARED) {
+                throw new InternalAuthException(InternalAuthException.Reason.UNAUTHORIZED);
+            }
+            if (policy.access() == EndpointAccessPolicyResolver.Access.PUBLIC) {
                 return true;
             }
             if (!(request.getAttribute(CurrentAccount.ATTRIBUTE) instanceof CurrentAccount account)) {
