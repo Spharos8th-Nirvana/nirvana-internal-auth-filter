@@ -1,4 +1,4 @@
-package com.nirvana.example.internalauth;
+package com.nirvana.internalauth;
 
 /**
  * 서비스마다 예외 클래스와 ErrorCode가 달라서, 이 파일들은 사유만 알리고
