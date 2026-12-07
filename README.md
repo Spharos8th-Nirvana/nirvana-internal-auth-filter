@@ -196,6 +196,14 @@ public ApiResponse<...> report(...) { ... }
 
 - 로컬 빌드: `./gradlew build` (Windows는 `gradlew.bat build`)
 - 로컬 Maven에 설치해 서비스에서 먼저 시험: `./gradlew publishToMavenLocal` 후 서비스 `repositories`에 `mavenLocal()` 추가
-- GitHub Packages 발행: `./gradlew publish`. `GITHUB_ACTOR`, `GITHUB_TOKEN`(`write:packages`) 환경변수가 필요하다.
+- GitHub Packages 발행은 Actions(`.github/workflows/publish.yml`)가 한다. `main`에서 `build.gradle`의 버전과 같은 태그를 푸시한다.
+
+  ```bash
+  git switch main && git pull
+  git tag v0.1.0 && git push origin v0.1.0
+  ```
+
+  태그가 `main`에 없는 커밋을 가리키거나 버전과 다르면 워크플로가 발행 전에 실패한다.
+  로컬에서 직접 발행하려면 `GITHUB_ACTOR`, `GITHUB_TOKEN`(`write:packages`)을 넣고 `./gradlew publish`를 쓴다(비상용).
 - 같은 버전은 다시 발행할 수 없다. 바꾼 내용을 내보낼 때마다 `build.gradle`의 `version`을 올린다.
   서비스 동작이 바뀌는 변경(막는 요청이 늘어나는 등)은 마이너 이상을 올리고 이 README에 적는다.
