@@ -217,10 +217,44 @@ class InternalAuthFilterTest {
     // ---- 서비스 간 호출 (/internal/**)
 
     @Test
-    void rejectsInternalApiWithoutAccount() throws Exception {
-        mvc.perform(get("/internal/profiles/x"))
+    void rejectsMissingInternalToken() throws Exception {
+        for (String path : new String[]{"/internal", "/internal/profiles/x"}) {
+            mvc.perform(get(path))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.error.code").value("INVALID_INTERNAL_TOKEN"));
+        }
+    }
+
+    @Test
+    void rejectsWrongInternalToken() throws Exception {
+        mvc.perform(get("/internal/profiles/x").header("X-Internal-Token", "wrong"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("INVALID_INTERNAL_TOKEN"));
+    }
+
+    @Test
+    void acceptsInternalTokenWithoutCreatingAnAccount() throws Exception {
+        mvc.perform(get("/internal/profiles/x").header("X-Internal-Token", SECRET))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.account").value("anonymous"));
+    }
+
+    @Test
+    void stillRequiresAccountForExplicitlyProtectedInternalApi() throws Exception {
+        mvc.perform(get("/internal/operator").header("X-Internal-Token", SECRET))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error.code").value("UNAUTHORIZED"));
+        mvc.perform(fromGateway(get("/internal/operator"), USER, "USER"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+        mvc.perform(fromGateway(get("/internal/operator"), USER, "OPERATOR"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void doesNotTreatSimilarPublicPathAsInternal() throws Exception {
+        mvc.perform(get("/internalX"))
+                .andExpect(status().isOk());
     }
 
     @Test
@@ -352,14 +386,19 @@ class InternalAuthFilterTest {
             return account;
         }
 
-        @RequireAccountType({AccountType.USER, AccountType.OPERATOR, AccountType.ADMIN})
-        @GetMapping("/internal/profiles/x")
-        Map<String, String> internal() {
+        @GetMapping({"/internal", "/internal/profiles/x"})
+        Map<String, String> internal(@LoginAccount(required = false) CurrentAccount account) {
+            return Map.of("account", account == null ? "anonymous" : account.accountId().toString());
+        }
+
+        @RequireAccountType(AccountType.OPERATOR)
+        @GetMapping("/internal/operator")
+        Map<String, String> internalOperator() {
             return Map.of("ok", "true");
         }
 
         @PublicAccess
-        @GetMapping({"/actuator/health", "/v3/api-docs", "/actuatorX"})
+        @GetMapping({"/actuator/health", "/v3/api-docs", "/actuatorX", "/internalX"})
         Map<String, String> skipped() {
             return Map.of("ok", "true");
         }
