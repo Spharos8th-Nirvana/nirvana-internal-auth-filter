@@ -24,7 +24,8 @@ final class EndpointAccessPolicyValidator implements SmartInitializingSingleton 
             }
             String reason;
             try {
-                if (policies.resolve(handler).access() != EndpointAccessPolicyResolver.Access.UNDECLARED) {
+                if (policies.resolve(handler).access() != EndpointAccessPolicyResolver.Access.UNDECLARED
+                        || mapping.getPatternValues().stream().allMatch(InternalAuthFilter::isInternalMapping)) {
                     return;
                 }
                 reason = "Missing @PublicAccess or @RequireAccountType";

@@ -20,6 +20,7 @@ import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.method.support.ModelAndViewContainer;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
@@ -90,8 +91,18 @@ public class InternalAuthConfiguration implements WebMvcConfigurer {
             if (!(handler instanceof HandlerMethod method) || EndpointAccessPolicyValidator.isFrameworkHandler(method)) {
                 return true;
             }
+            Object pattern = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+            boolean internal = InternalAuthFilter.isInternalRequest(request)
+                    || (pattern != null && InternalAuthFilter.isInternalMapping(pattern.toString()));
+            if (internal && !InternalAuthFilter.hasVerifiedToken(request)) {
+                throw new InternalAuthException(InternalAuthException.Reason.INVALID_INTERNAL_TOKEN);
+            }
+
             var policy = policies.resolve(method);
             if (policy.access() == EndpointAccessPolicyResolver.Access.UNDECLARED) {
+                if (internal) {
+                    return true;
+                }
                 throw new InternalAuthException(InternalAuthException.Reason.UNAUTHORIZED);
             }
             if (policy.access() == EndpointAccessPolicyResolver.Access.PUBLIC) {

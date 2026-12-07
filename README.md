@@ -17,7 +17,7 @@
 | 세 헤더 모두 없음 (비로그인) | 공개 정책은 통과. 보호·미선언 정책은 401 `UNAUTHORIZED` |
 | 시크릿 맞음 + `X-User-Id`·`X-Account-Type` | 통과. 요청자 저장 |
 | 위 경우에 `X-Session-Id`(JWT `sid`)도 있음 | 통과. `account.sessionId()`에 저장. 없거나 형식이 틀리면 `null`이고 막지 않는다 |
-| `/internal/**` | MVC 접근 정책 검사 대상. 사용자 계정과 별도의 서비스 인증은 후속 적용 |
+| `/internal`, `/internal/**` | 유효한 `X-Internal-Token` 필요. 누락·불일치는 401 `INVALID_INTERNAL_TOKEN` |
 | 시크릿 없음·다름, 신원 헤더 형식 틀림, 둘 중 하나만 있음 | 401 `INVALID_INTERNAL_TOKEN` (게이트웨이를 거치지 않은 요청) |
 | `@RequireAccountType`과 계정 유형이 다름 | 403 `FORBIDDEN` |
 | Actuator·OpenAPI·Swagger·기본 오류 처리 | 프레임워크 핸들러는 MVC 정책 검사에서 제외. 같은 경로의 업무 컨트롤러도 정책 선언 필요 |
@@ -25,7 +25,7 @@
 - 게이트웨이는 비로그인 요청에 시크릿을 **붙이지 않는다**(결정 34). 그래서 공개 조회는 헤더 없이 온다.
 - 게이트웨이 Swagger가 각 서비스의 `/v3/api-docs`를 시크릿 없이 가져간다. 그래서 검사하지 않는다.
 - "이 사찰의 OWNER인가", "내 예약인가"처럼 DB를 봐야 하는 확인은 이 필터가 하지 않는다. 서비스 로직에서 `account.accountId()`로 확인한다.
-- **서비스 포트는 외부에 열지 않는다.** 내부 경로와 PG 웹훅에도 접근 정책이 필요하다. PG 웹훅의 PG 인증은 서비스에서 검증한다.
+- **서비스 포트는 외부에 열지 않는다.** 내부 경로는 공통 시크릿 인증을 사용한다. PG 웹훅의 PG 인증은 서비스에서 검증한다.
 
 ## 적용 방법
 
@@ -84,9 +84,23 @@ INTERNAL_TOKEN_SECRET=<게이트웨이와 같은 값, 32자 이상>
 - 서버: 배포 env 파일 또는 Secret 저장소로 넣는다. config-repo에 올리지 않는다.
 - 테스트: `@SpringBootTest(properties = "INTERNAL_TOKEN_SECRET=...")`처럼 가짜 값을 넣는다. **`@SpringBootTest`가 여러 개면 모두** 넣어야 한다(하나라도 빠지면 그 테스트 컨텍스트가 뜨지 않는다). 기존 설정 이름(`auth.internal-token.secret`, `member.access.internal-token-secret` 등)은 템플릿이 읽지 않는다.
 
+### 내부 API 호출
+
+호출 서비스는 수신 서비스와 동일한 환경변수 `INTERNAL_TOKEN_SECRET` 값을 읽어
+내부 REST 요청의 `X-Internal-Token` 헤더에 넣는다. 예를 들어 RestClient 호출에는
+`.header(InternalAuthFilter.INTERNAL_TOKEN, internalTokenSecret)`을 사용한다.
+시크릿과 헤더 값은 로그나 저장소에 남기지 않는다.
+
+내부 매핑은 경로에 따라 서비스 인증이 적용된다. 토큰만 전달한 호출에는
+`CurrentAccount`가 생성되지 않는다. 내부 핸들러가 `@RequireAccountType`을
+선언한 경우에는 검증된 사용자 신원과 해당 계정 유형도 필요하다.
+
+기존 호출자 모두가 헤더를 보내도록 먼저 배포하고, 호출을 확인한 뒤 수신자의
+검증을 필수화한다. 공통 시크릿은 호출 서비스의 개별 신원을 확인할 수 없다.
+
 ### 4. 컨트롤러에서 쓰기
 
-업무 API는 클래스 또는 메서드에 `@PublicAccess` 또는 `@RequireAccountType`을 선언한다.
+일반 업무 API는 클래스 또는 메서드에 `@PublicAccess` 또는 `@RequireAccountType`을 선언한다.
 기동에 실패하면 로그의 컨트롤러, 메서드, HTTP Method, URI와 실패 원인을 확인한다.
 메서드 정책은 클래스 정책보다 우선하고, 같은 위치의 중복 선언과 빈 계정 유형 배열은 허용하지 않는다.
 
