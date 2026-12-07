@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication.Type;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.SmartInitializingSingleton;
@@ -33,6 +34,7 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
  */
 @AutoConfiguration
 @ConditionalOnWebApplication(type = Type.SERVLET)
+@EnableConfigurationProperties(InternalAuthProperties.class)
 public class InternalAuthConfiguration implements WebMvcConfigurer {
 
     private final EndpointAccessPolicyResolver policies = new EndpointAccessPolicyResolver();
@@ -46,8 +48,10 @@ public class InternalAuthConfiguration implements WebMvcConfigurer {
     @Bean
     FilterRegistrationBean<InternalAuthFilter> internalAuthFilter(
             @Value("${INTERNAL_TOKEN_SECRET:}") String secret,
+            InternalAuthProperties properties,
             @Qualifier("handlerExceptionResolver") HandlerExceptionResolver exceptionResolver) {
-        var registration = new FilterRegistrationBean<>(new InternalAuthFilter(secret, exceptionResolver));
+        var registration = new FilterRegistrationBean<>(
+                new InternalAuthFilter(secret, properties.skippedPathPrefixes(), exceptionResolver));
         // 관측 필터(traceId) 다음에 실행해야 필터에서 막힌 응답에도 traceId가 들어간다
         registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 100);
         return registration;
