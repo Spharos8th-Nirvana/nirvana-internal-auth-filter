@@ -1,30 +1,58 @@
-// 검증용 프로젝트. 서비스에는 src/main/java 아래 파일만 복사한다.
 plugins {
-    id 'java'
-    id 'org.springframework.boot' version '4.1.2'
+    id 'java-library'
+    id 'maven-publish'
 }
+
+group = 'com.nirvana'
+version = '0.1.0'
 
 java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(21)
     }
+    withSourcesJar()
 }
 
 repositories {
     mavenCentral()
 }
 
+// 서비스가 이미 가진 Spring Boot·Spring MVC를 쓴다. 발행 POM에 넣지 않아서 서비스의 Boot 버전을 덮어쓰지 않는다
+def springBootBom = 'org.springframework.boot:spring-boot-dependencies:4.1.2'
+
 dependencies {
-    implementation platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES)
-    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    compileOnly platform(springBootBom)
+    compileOnly 'org.springframework.boot:spring-boot-starter-webmvc'
+
+    testImplementation platform(springBootBom)
+    testImplementation 'org.springframework.boot:spring-boot-starter-webmvc'
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// Spring Boot 플러그인이 해 주던 설정. 없으면 Windows에서 MS949로 읽어 한글 주석이 깨진다
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
 }
 
 tasks.named('test') {
     useJUnitPlatform()
 }
 
-tasks.named('bootJar') {
-    enabled = false
+publishing {
+    publications {
+        library(MavenPublication) {
+            from components.java
+        }
+    }
+    repositories {
+        maven {
+            name = 'GitHubPackages'
+            url = uri('https://maven.pkg.github.com/spharos8th-nirvana/nirvana-internal-auth-filter')
+            credentials {
+                username = providers.environmentVariable('GITHUB_ACTOR').getOrNull()
+                password = providers.environmentVariable('GITHUB_TOKEN').getOrNull()
+            }
+        }
+    }
 }

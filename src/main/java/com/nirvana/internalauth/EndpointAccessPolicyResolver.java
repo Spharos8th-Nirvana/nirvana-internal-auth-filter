@@ -1,4 +1,4 @@
-package com.nirvana.example.internalauth;
+package com.nirvana.internalauth;
 
 import java.lang.reflect.AnnotatedElement;
 import java.util.List;

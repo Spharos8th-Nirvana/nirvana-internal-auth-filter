@@ -1,4 +1,4 @@
-package com.nirvana.example.internalauth;
+package com.nirvana.internalauth;
 
 import java.util.ArrayList;
 import org.springframework.beans.factory.SmartInitializingSingleton;

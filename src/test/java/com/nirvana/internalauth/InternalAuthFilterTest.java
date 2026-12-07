@@ -1,4 +1,4 @@
-package com.nirvana.example.internalauth;
+package com.nirvana.internalauth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -6,10 +6,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.ResponseEntity;
@@ -302,6 +305,51 @@ class InternalAuthFilterTest {
 
         assertThat(response.getStatus()).isEqualTo(401);
         assertThat(chain.getRequest()).isNull();
+    }
+
+    // ---- 검사 제외 경로 설정 (nirvana.internal-auth.skipped-path-prefixes)
+
+    @Test
+    void usesConfiguredSkippedPrefixesInsteadOfDefaults() throws Exception {
+        var filter = new InternalAuthFilter(SECRET, List.of("/docs"), (request, response, handler, exception) -> null);
+
+        var docs = forgedRequest("/docs/openapi.json");
+        var docsChain = new MockFilterChain();
+        filter.doFilter(docs, new MockHttpServletResponse(), docsChain);
+        assertThat(docsChain.getRequest()).isNotNull();
+
+        var actuator = forgedRequest("/actuator/health");
+        var actuatorResponse = new MockHttpServletResponse();
+        filter.doFilter(actuator, actuatorResponse, new MockFilterChain());
+        assertThat(actuatorResponse.getStatus()).isEqualTo(401);
+    }
+
+    @Test
+    void refusesSkippedPrefixesThatWouldSkipEverything() {
+        for (String bad : new String[] {"/", "", "actuator", "/actuator/", "/actuator/**"}) {
+            assertThatThrownBy(() -> new InternalAuthFilter(SECRET, List.of(bad), null))
+                    .isInstanceOf(IllegalStateException.class);
+        }
+    }
+
+    @Test
+    void bindsSkippedPrefixesWithDefaults() {
+        assertThat(bindProperties(Map.of()).skippedPathPrefixes())
+                .isEqualTo(InternalAuthFilter.DEFAULT_SKIPPED_PREFIXES);
+        assertThat(bindProperties(Map.of("nirvana.internal-auth.skipped-path-prefixes", "/actuator,/docs"))
+                .skippedPathPrefixes()).containsExactly("/actuator", "/docs");
+    }
+
+    private static InternalAuthProperties bindProperties(Map<String, String> values) {
+        return new Binder(new MapConfigurationPropertySource(values))
+                .bindOrCreate("nirvana.internal-auth", InternalAuthProperties.class);
+    }
+
+    private static MockHttpServletRequest forgedRequest(String uri) {
+        var request = new MockHttpServletRequest("GET", uri);
+        request.addHeader("X-User-Id", USER);
+        request.addHeader("X-Account-Type", "ADMIN");
+        return request;
     }
 
     private static MockHttpServletRequestBuilder fromGateway(MockHttpServletRequestBuilder request,

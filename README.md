@@ -1,6 +1,6 @@
 # 서비스 공통 내부 인증 필터
 
-게이트웨이 뒤에 있는 각 서비스(Spring Boot 4.1, Spring MVC)에 복사해서 쓰는 파일 묶음이다.
+게이트웨이 뒤에 있는 각 서비스(Spring Boot 4.1, Spring MVC)가 의존성으로 받아 쓰는 라이브러리다.
 게이트웨이가 보낸 신원 헤더를 **필터 한 곳에서** 확인하고, 컨트롤러는 "현재 요청자"만 받아 쓴다.
 컨트롤러마다 헤더를 파싱하거나 시크릿을 비교하지 않는다.
 
@@ -29,26 +29,47 @@
 
 ## 적용 방법
 
-### 1. 파일 복사
+### 1. 의존성 추가
 
-`src/main/java/com/nirvana/example/internalauth/`의 파일 10개를 서비스로 복사하고 패키지 이름을 바꾼다.
-예: `com.nirvana.member.auth`
+GitHub Packages(Maven 저장소)에서 받는다. 서비스 `build.gradle`에 추가한다.
 
-| 파일 | 역할 |
+```groovy
+repositories {
+    mavenCentral()
+    maven {
+        url = uri('https://maven.pkg.github.com/spharos8th-nirvana/nirvana-internal-auth-filter')
+        credentials {
+            username = providers.environmentVariable('GITHUB_ACTOR').getOrNull()
+            password = providers.environmentVariable('GITHUB_TOKEN').getOrNull()
+        }
+        content {
+            includeModule('com.nirvana', 'nirvana-internal-auth-filter')
+        }
+    }
+}
+
+dependencies {
+    implementation 'com.nirvana:nirvana-internal-auth-filter:0.1.0'
+}
+```
+
+- 받는 쪽 토큰에는 `read:packages` 권한이 필요하다. 로컬은 개인 토큰(classic PAT)을 환경변수로 넣고,
+  GitHub Actions는 워크플로에 `permissions: packages: read`를 주고 이 패키지의 접근 설정에 서비스 저장소를 추가한다.
+  Docker 이미지 안에서 Gradle을 돌리면 빌드 단계에도 같은 값을 넘긴다(이미지에 남지 않게 build secret으로).
+- 라이브러리는 Spring Boot·Spring MVC를 포함하지 않는다. 서비스의 `spring-boot-starter-webmvc`를 그대로 쓴다.
+- **설정 클래스를 따로 등록하지 않는다.** 서블릿 앱이면 자동 설정으로 켜진다. 기존에 복사해 둔 파일(`InternalAuthConfiguration` 등)이
+  있으면 지운다. 남겨 두면 같은 이름의 빈이 겹쳐 기동이 실패하거나, 이름을 바꿨다면 필터·인터셉터가 두 번 등록된다.
+
+| 클래스 (`com.nirvana.internalauth`) | 역할 |
 |---|---|
-| `InternalAuthFilter.java` | 헤더 확인 필터 |
-| `InternalAuthConfiguration.java` | 필터·파라미터·계정 유형 검사 등록 |
-| `CurrentAccount.java` | 현재 요청자 (`accountId`, `accountType`, `sessionId`). `sessionId`는 auth 비밀번호 변경만 쓰고 다른 서비스는 무시해도 된다 |
-| `AccountType.java` | `USER`, `OPERATOR`, `ADMIN` |
-| `LoginAccount.java` | 컨트롤러 파라미터용 애너테이션 |
-| `RequireAccountType.java` | 계정 유형 제한 애너테이션 |
-| `PublicAccess.java` | 공개 API 선언 애너테이션 |
-| `EndpointAccessPolicyResolver.java` | 메서드·클래스 접근 정책 해석 |
-| `EndpointAccessPolicyValidator.java` | 기동 시 MVC 접근 정책 검사 |
-| `InternalAuthException.java` | 실패 사유 (`INVALID_INTERNAL_TOKEN`, `UNAUTHORIZED`, `FORBIDDEN`) |
-
-의존성 추가는 없다. `spring-boot-starter-webmvc`만 있으면 된다.
-들여쓰기는 member·auth와 같은 4칸 공백이다. 서비스 코드가 탭이면 IDE 포맷으로 맞춘다.
+| `CurrentAccount` | 현재 요청자 (`accountId`, `accountType`, `sessionId`). `sessionId`는 auth 비밀번호 변경만 쓰고 다른 서비스는 무시해도 된다 |
+| `AccountType` | `USER`, `OPERATOR`, `ADMIN` |
+| `LoginAccount` | 컨트롤러 파라미터용 애너테이션 |
+| `RequireAccountType` | 계정 유형 제한 애너테이션 |
+| `PublicAccess` | 공개 API 선언 애너테이션 |
+| `InternalAuthException` | 실패 사유 (`INVALID_INTERNAL_TOKEN`, `UNAUTHORIZED`, `FORBIDDEN`) |
+| `InternalAuthFilter` | 헤더 확인 필터. 헤더 이름 상수(`InternalAuthFilter.INTERNAL_TOKEN` 등)도 여기 있다 |
+| `InternalAuthConfiguration` | 자동 설정. 필터·파라미터·접근 정책 검사 등록 |
 
 ### 2. 오류 응답 연결
 
@@ -82,7 +103,18 @@ INTERNAL_TOKEN_SECRET=<게이트웨이와 같은 값, 32자 이상>
 
 - 로컬: `.env`에 넣는다(커밋 금지). `.env.example`에는 이름과 가짜 값만 추가한다. 예: `INTERNAL_TOKEN_SECRET=change-me-to-32-or-more-characters`
 - 서버: 배포 env 파일 또는 Secret 저장소로 넣는다. config-repo에 올리지 않는다.
-- 테스트: `@SpringBootTest(properties = "INTERNAL_TOKEN_SECRET=...")`처럼 가짜 값을 넣는다. **`@SpringBootTest`가 여러 개면 모두** 넣어야 한다(하나라도 빠지면 그 테스트 컨텍스트가 뜨지 않는다). 기존 설정 이름(`auth.internal-token.secret`, `member.access.internal-token-secret` 등)은 템플릿이 읽지 않는다.
+- 테스트: `@SpringBootTest(properties = "INTERNAL_TOKEN_SECRET=...")`처럼 가짜 값을 넣는다. **`@SpringBootTest`가 여러 개면 모두** 넣어야 한다(하나라도 빠지면 그 테스트 컨텍스트가 뜨지 않는다). 기존 설정 이름(`auth.internal-token.secret`, `member.access.internal-token-secret` 등)은 라이브러리가 읽지 않는다.
+
+필터가 헤더를 보지 않는 경로는 기본값이 `/actuator`, `/v3/api-docs`, `/swagger-ui`다.
+springdoc 경로를 바꾼 서비스만 `application.yml`에서 덮어쓴다. 기본값에 더하는 게 아니라 **목록 전체를 바꾸므로** 필요한 경로를 모두 적는다.
+
+```yaml
+nirvana:
+  internal-auth:
+    skipped-path-prefixes: /actuator, /docs, /swagger-ui
+```
+
+`/`로 시작하지 않거나, `/`로 끝나거나, `*`가 들어간 값은 기동을 막는다(`/`만 넣으면 모든 요청이 검사 없이 지나가기 때문이다).
 
 ### 내부 API 호출
 
@@ -148,7 +180,7 @@ public ApiResponse<...> report(...) { ... }
 
 - 오류 코드가 바뀌는 경우가 있다. 기대값을 고친다.
 
-  | 요청 | 기존 auth | 기존 member | 템플릿 |
+  | 요청 | 기존 auth | 기존 member | 라이브러리 |
   |---|---|---|---|
   | 헤더 없음 → 로그인 필요 API | `INVALID_INTERNAL_TOKEN` | `INVALID_INTERNAL_TOKEN` | `UNAUTHORIZED`(member는 `AUTHENTICATION_REQUIRED`) |
   | 시크릿 맞음 + `X-User-Id` 형식 틀림·하나만 있음 | `UNAUTHORIZED` | `INVALID_INTERNAL_TOKEN` | `INVALID_INTERNAL_TOKEN` |
@@ -157,5 +189,21 @@ public ApiResponse<...> report(...) { ... }
 
 ## 검증
 
-이 폴더에서 `./gradlew test`를 돌리면 접근 정책과 필터 동작을 확인한다.
+이 저장소에서 `./gradlew build`를 돌리면 접근 정책, 필터 동작, 자동 설정 등록을 확인한다.
 서비스에 적용한 뒤에는 `InternalAuthFilterTest.java`를 참고해 서비스 테스트에도 같은 경우를 넣는다.
+
+## 빌드와 발행
+
+- 로컬 빌드: `./gradlew build` (Windows는 `gradlew.bat build`)
+- 로컬 Maven에 설치해 서비스에서 먼저 시험: `./gradlew publishToMavenLocal` 후 서비스 `repositories`에 `mavenLocal()` 추가
+- GitHub Packages 발행은 Actions(`.github/workflows/publish.yml`)가 한다. `main`에서 `build.gradle`의 버전과 같은 태그를 푸시한다.
+
+  ```bash
+  git switch main && git pull
+  git tag v0.1.0 && git push origin v0.1.0
+  ```
+
+  태그가 `main`에 없는 커밋을 가리키거나 버전과 다르면 워크플로가 발행 전에 실패한다.
+  로컬에서 직접 발행하려면 `GITHUB_ACTOR`, `GITHUB_TOKEN`(`write:packages`)을 넣고 `./gradlew publish`를 쓴다(비상용).
+- 같은 버전은 다시 발행할 수 없다. 바꾼 내용을 내보낼 때마다 `build.gradle`의 `version`을 올린다.
+  서비스 동작이 바뀌는 변경(막는 요청이 늘어나는 등)은 마이너 이상을 올리고 이 README에 적는다.

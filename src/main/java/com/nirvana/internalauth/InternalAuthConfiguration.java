@@ -1,15 +1,18 @@
-package com.nirvana.example.internalauth;
+package com.nirvana.internalauth;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication.Type;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
 import org.springframework.core.MethodParameter;
 import org.springframework.core.Ordered;
 import org.springframework.web.bind.support.WebDataBinderFactory;
@@ -25,7 +28,14 @@ import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
-@Configuration(proxyBeanMethods = false)
+/**
+ * 의존성만 추가하면 서블릿 앱에 등록된다(META-INF/spring/...AutoConfiguration.imports).
+ * 서비스 패키지 밖이라 component scan으로는 찾지 못하는데, 등록이 빠지면 시크릿 검사·접근 정책 검사가 모두 빠지고
+ * CurrentAccount가 쿼리 파라미터로 만들어진다. 그래서 @Import로 켜는 방식 대신 자동 설정을 쓴다
+ */
+@AutoConfiguration
+@ConditionalOnWebApplication(type = Type.SERVLET)
+@EnableConfigurationProperties(InternalAuthProperties.class)
 public class InternalAuthConfiguration implements WebMvcConfigurer {
 
     private final EndpointAccessPolicyResolver policies = new EndpointAccessPolicyResolver();
@@ -39,8 +49,10 @@ public class InternalAuthConfiguration implements WebMvcConfigurer {
     @Bean
     FilterRegistrationBean<InternalAuthFilter> internalAuthFilter(
             @Value("${INTERNAL_TOKEN_SECRET:}") String secret,
+            InternalAuthProperties properties,
             @Qualifier("handlerExceptionResolver") HandlerExceptionResolver exceptionResolver) {
-        var registration = new FilterRegistrationBean<>(new InternalAuthFilter(secret, exceptionResolver));
+        var registration = new FilterRegistrationBean<>(
+                new InternalAuthFilter(secret, properties.skippedPathPrefixes(), exceptionResolver));
         // 관측 필터(traceId) 다음에 실행해야 필터에서 막힌 응답에도 traceId가 들어간다
         registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 100);
         return registration;

@@ -1,4 +1,4 @@
-package com.nirvana.example.internalauth;
+package com.nirvana.internalauth;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -30,25 +30,42 @@ public class InternalAuthFilter extends OncePerRequestFilter {
     private static final PathPattern INTERNAL_PATH = PathPatternParser.defaultInstance.parse("/internal/**");
 
     // 게이트웨이 Swagger가 /v3/api-docs를 시크릿 없이 가져가고, 헬스체크도 헤더 없이 온다
-    private static final List<String> SKIPPED_PREFIXES = List.of("/actuator", "/v3/api-docs", "/swagger-ui");
+    static final List<String> DEFAULT_SKIPPED_PREFIXES = List.of("/actuator", "/v3/api-docs", "/swagger-ui");
 
     private final byte[] secret;
+    private final List<String> skippedPrefixes;
     private final HandlerExceptionResolver exceptionResolver;
 
     public InternalAuthFilter(String secret, HandlerExceptionResolver exceptionResolver) {
+        this(secret, DEFAULT_SKIPPED_PREFIXES, exceptionResolver);
+    }
+
+    public InternalAuthFilter(String secret, List<String> skippedPrefixes, HandlerExceptionResolver exceptionResolver) {
         // 게이트웨이 DownstreamIdentityFilter.validSecret과 같은 규칙
         if (secret == null || secret.isBlank() || secret.length() < MIN_SECRET_LENGTH) {
             // 기동 로그에 시크릿이 남지 않도록 값은 넣지 않는다
             throw new IllegalStateException("INTERNAL_TOKEN_SECRET은 32자 이상이어야 합니다.");
         }
         this.secret = secret.getBytes(StandardCharsets.UTF_8);
+        this.skippedPrefixes = validPrefixes(skippedPrefixes);
         this.exceptionResolver = exceptionResolver;
+    }
+
+    // "/"나 빈 값이 들어가면 모든 요청이 검사 없이 지나가므로 기동을 막는다
+    private static List<String> validPrefixes(List<String> prefixes) {
+        for (String prefix : prefixes) {
+            if (prefix == null || !prefix.startsWith("/") || prefix.endsWith("/") || prefix.contains("*")) {
+                throw new IllegalStateException(
+                        "nirvana.internal-auth.skipped-path-prefixes는 '/'로 시작하고 '/'로 끝나지 않으며 '*'가 없는 경로여야 합니다:" + prefix);
+            }
+        }
+        return List.copyOf(prefixes);
     }
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = pathOf(request);
-        return SKIPPED_PREFIXES.stream().anyMatch(prefix -> path.equals(prefix) || path.startsWith(prefix + "/"));
+        return skippedPrefixes.stream().anyMatch(prefix -> path.equals(prefix) || path.startsWith(prefix + "/"));
     }
 
     @Override
