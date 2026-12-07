@@ -1,4 +1,4 @@
-package com.nirvana.example.internalauth;
+package com.nirvana.internalauth;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
