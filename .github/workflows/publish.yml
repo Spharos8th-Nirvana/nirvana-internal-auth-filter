@@ -1,0 +1,45 @@
+name: Publish internal auth filter package
+
+# main에 v{version} 태그를 푸시하면 GitHub Packages(Maven)에 발행한다
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # 배포는 main 기준이다. dev나 작업 브랜치 커밋에 단 태그는 발행하지 않는다
+      - name: Check tag is on main
+        run: |
+          git fetch origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::태그 ${GITHUB_REF_NAME}이 main에 없는 커밋을 가리킵니다."
+            exit 1
+          fi
+
+      # 같은 버전은 다시 발행할 수 없으므로 태그와 build.gradle 버전이 어긋나면 미리 막는다
+      - name: Check tag matches version
+        run: |
+          version=$(bash gradlew -q properties --property version | sed -n 's/^version: //p')
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::태그 ${GITHUB_REF_NAME}와 build.gradle 버전 ${version}이 다릅니다."
+            exit 1
+          fi
+
+      - run: bash gradlew --no-daemon build publish
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
