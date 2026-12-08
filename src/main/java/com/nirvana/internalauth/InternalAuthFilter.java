@@ -26,7 +26,6 @@ public class InternalAuthFilter extends OncePerRequestFilter {
 
     static final int MIN_SECRET_LENGTH = 32;
 
-    private static final String VERIFIED_INTERNAL_TOKEN = InternalAuthFilter.class.getName() + ".verified";
     private static final PathPattern INTERNAL_PATH = PathPatternParser.defaultInstance.parse("/internal/**");
 
     // 게이트웨이 Swagger가 /v3/api-docs를 시크릿 없이 가져가고, 헬스체크도 헤더 없이 온다
@@ -76,7 +75,8 @@ public class InternalAuthFilter extends OncePerRequestFilter {
         String accountType = request.getHeader(ACCOUNT_TYPE);
 
         // 게이트웨이는 비로그인 요청에 시크릿을 붙이지 않는다(결정 34).
-        if (!isInternalRequest(request) && token == null && userId == null && accountType == null) {
+        // 서비스 간 /internal/** 호출도 인증하지 않으므로 헤더 없이 온다. 게이트웨이가 internal 경로를 라우팅하지 않아 외부에서 닿지 않는다
+        if (token == null && userId == null && accountType == null) {
             chain.doFilter(request, response);
             return;
         }
@@ -95,12 +95,7 @@ public class InternalAuthFilter extends OncePerRequestFilter {
             }
             request.setAttribute(CurrentAccount.ATTRIBUTE, account.get());
         }
-        request.setAttribute(VERIFIED_INTERNAL_TOKEN, Boolean.TRUE);
         chain.doFilter(request, response);
-    }
-
-    static boolean hasVerifiedToken(HttpServletRequest request) {
-        return Boolean.TRUE.equals(request.getAttribute(VERIFIED_INTERNAL_TOKEN));
     }
 
     static boolean isInternalRequest(HttpServletRequest request) {

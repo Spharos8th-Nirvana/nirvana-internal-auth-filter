@@ -76,17 +76,13 @@ class EndpointAccessPolicyValidatorTest {
     }
 
     @Test
-    void rejectsInternalMappingWhenTheFilterDidNotVerifyTheToken() throws Exception {
+    void allowsUndeclaredInternalMappingWithoutInternalToken() throws Exception {
         var interceptor = new InternalAuthConfiguration.AccountTypeInterceptor(policies);
         var handler = new HandlerMethod(new SampleController(), SampleController.class.getMethod("undeclared"));
         var request = new MockHttpServletRequest();
         request.setAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE, "/internal/application");
-        request.addHeader(InternalAuthFilter.INTERNAL_TOKEN, "unverified");
 
-        assertThatThrownBy(() -> interceptor.preHandle(request, new MockHttpServletResponse(), handler))
-                .isInstanceOfSatisfying(InternalAuthException.class,
-                        exception -> assertThat(exception.reason())
-                                .isEqualTo(InternalAuthException.Reason.INVALID_INTERNAL_TOKEN));
+        assertThat(interceptor.preHandle(request, new MockHttpServletResponse(), handler)).isTrue();
     }
 
     private void register(String path, String method) throws NoSuchMethodException {

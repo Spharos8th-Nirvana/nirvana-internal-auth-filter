@@ -17,7 +17,7 @@
 | 세 헤더 모두 없음 (비로그인) | 공개 정책은 통과. 보호·미선언 정책은 401 `UNAUTHORIZED` |
 | 시크릿 맞음 + `X-User-Id`·`X-Account-Type` | 통과. 요청자 저장 |
 | 위 경우에 `X-Session-Id`(JWT `sid`)도 있음 | 통과. `account.sessionId()`에 저장. 없거나 형식이 틀리면 `null`이고 막지 않는다 |
-| `/internal`, `/internal/**` | 유효한 `X-Internal-Token` 필요. 누락·불일치는 401 `INVALID_INTERNAL_TOKEN` |
+| `/internal`, `/internal/**` (서비스 간 호출) | 인증하지 않는다(결정 34). 헤더 없이 통과하고 정책 미선언 핸들러도 통과. `@PublicAccess`·`@RequireAccountType`을 선언했으면 그 정책을 따른다 |
 | 시크릿 없음·다름, 신원 헤더 형식 틀림, 둘 중 하나만 있음 | 401 `INVALID_INTERNAL_TOKEN` (게이트웨이를 거치지 않은 요청) |
 | `@RequireAccountType`과 계정 유형이 다름 | 403 `FORBIDDEN` |
 | Actuator·OpenAPI·Swagger·기본 오류 처리 | 프레임워크 핸들러는 MVC 정책 검사에서 제외. 같은 경로의 업무 컨트롤러도 정책 선언 필요 |
@@ -25,7 +25,7 @@
 - 게이트웨이는 비로그인 요청에 시크릿을 **붙이지 않는다**(결정 34). 그래서 공개 조회는 헤더 없이 온다.
 - 게이트웨이 Swagger가 각 서비스의 `/v3/api-docs`를 시크릿 없이 가져간다. 그래서 검사하지 않는다.
 - "이 사찰의 OWNER인가", "내 예약인가"처럼 DB를 봐야 하는 확인은 이 필터가 하지 않는다. 서비스 로직에서 `account.accountId()`로 확인한다.
-- **서비스 포트는 외부에 열지 않는다.** 내부 경로는 공통 시크릿 인증을 사용한다. PG 웹훅의 PG 인증은 서비스에서 검증한다.
+- **서비스 포트는 외부에 열지 않는다.** 게이트웨이는 `/internal/**`을 라우팅하지 않으므로 내부 경로는 외부에서 닿지 않는다. 그래서 서비스 간 호출은 인증하지 않는다(결정 34). PG 웹훅의 PG 인증은 서비스에서 검증한다.
 
 ## 적용 방법
 
@@ -49,7 +49,7 @@ repositories {
 }
 
 dependencies {
-    implementation 'com.nirvana:nirvana-internal-auth-filter:0.1.0'
+    implementation 'com.nirvana:nirvana-internal-auth-filter:0.1.1'
 }
 ```
 
@@ -118,17 +118,15 @@ nirvana:
 
 ### 내부 API 호출
 
-호출 서비스는 수신 서비스와 동일한 환경변수 `INTERNAL_TOKEN_SECRET` 값을 읽어
-내부 REST 요청의 `X-Internal-Token` 헤더에 넣는다. 예를 들어 RestClient 호출에는
-`.header(InternalAuthFilter.INTERNAL_TOKEN, internalTokenSecret)`을 사용한다.
-시크릿과 헤더 값은 로그나 저장소에 남기지 않는다.
+서비스 간 `/internal/**` 호출은 인증하지 않는다(결정 34). 인증은 게이트웨이 → 서비스 구간에만 있고,
+게이트웨이는 internal 경로를 라우팅하지 않아 외부에서 닿지 않는다.
 
-내부 매핑은 경로에 따라 서비스 인증이 적용된다. 토큰만 전달한 호출에는
-`CurrentAccount`가 생성되지 않는다. 내부 핸들러가 `@RequireAccountType`을
-선언한 경우에는 검증된 사용자 신원과 해당 계정 유형도 필요하다.
-
-기존 호출자 모두가 헤더를 보내도록 먼저 배포하고, 호출을 확인한 뒤 수신자의
-검증을 필수화한다. 공통 시크릿은 호출 서비스의 개별 신원을 확인할 수 없다.
+- 호출 서비스는 `X-Internal-Token`, `X-User-Id`, `X-Account-Type`을 **붙이지 않는다.** 헤더가 없으면 필터는 그대로 통과시키고
+  `CurrentAccount`도 만들지 않는다. 헤더를 붙이면 다른 경로와 같이 검사해서, 시크릿이 틀리거나 신원 헤더가 하나만 있으면 401이다.
+- 내부 컨트롤러는 정책 애너테이션 없이 둘 수 있다(매핑 경로가 모두 `/internal`, `/internal/**`일 때만). 기동 검사가 막지 않는다.
+- 내부 핸들러에 `@PublicAccess`를 선언해도 통과한다. `@RequireAccountType`을 선언하면 일반 API처럼 사용자 신원이 필요하므로
+  서비스 간 호출에는 쓰지 않는다.
+- `nirvana.internal-auth.skipped-path-prefixes`에 `/internal`을 넣을 필요는 없다.
 
 ### 4. 컨트롤러에서 쓰기
 

@@ -104,11 +104,10 @@ public class InternalAuthConfiguration implements WebMvcConfigurer {
                 return true;
             }
             Object pattern = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+            // 서비스 간 /internal/** 호출은 인증하지 않는다(결정 34). 정책을 선언하지 않은 내부 핸들러만 통과시키고,
+            // @PublicAccess·@RequireAccountType을 선언했으면 일반 API와 같이 적용한다
             boolean internal = InternalAuthFilter.isInternalRequest(request)
                     || (pattern != null && InternalAuthFilter.isInternalMapping(pattern.toString()));
-            if (internal && !InternalAuthFilter.hasVerifiedToken(request)) {
-                throw new InternalAuthException(InternalAuthException.Reason.INVALID_INTERNAL_TOKEN);
-            }
 
             var policy = policies.resolve(method);
             if (policy.access() == EndpointAccessPolicyResolver.Access.UNDECLARED) {

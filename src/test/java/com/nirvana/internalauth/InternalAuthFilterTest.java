@@ -216,15 +216,24 @@ class InternalAuthFilterTest {
 
     // ---- 서비스 간 호출 (/internal/**)
 
+    // 결정 34: 서비스 간 호출은 인증하지 않는다. 헤더 없이 와도 통과하고 계정은 만들지 않는다
     @Test
-    void rejectsMissingInternalToken() throws Exception {
+    void acceptsInternalCallWithoutHeaders() throws Exception {
         for (String path : new String[]{"/internal", "/internal/profiles/x"}) {
             mvc.perform(get(path))
-                    .andExpect(status().isUnauthorized())
-                    .andExpect(jsonPath("$.error.code").value("INVALID_INTERNAL_TOKEN"));
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.account").value("anonymous"));
         }
     }
 
+    @Test
+    void acceptsPublicInternalApiWithoutHeaders() throws Exception {
+        mvc.perform(get("/internal/public"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.ok").value("true"));
+    }
+
+    // 헤더를 보냈다면 다른 경로와 같이 검사한다
     @Test
     void rejectsWrongInternalToken() throws Exception {
         mvc.perform(get("/internal/profiles/x").header("X-Internal-Token", "wrong"))
@@ -233,15 +242,8 @@ class InternalAuthFilterTest {
     }
 
     @Test
-    void acceptsInternalTokenWithoutCreatingAnAccount() throws Exception {
-        mvc.perform(get("/internal/profiles/x").header("X-Internal-Token", SECRET))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.account").value("anonymous"));
-    }
-
-    @Test
     void stillRequiresAccountForExplicitlyProtectedInternalApi() throws Exception {
-        mvc.perform(get("/internal/operator").header("X-Internal-Token", SECRET))
+        mvc.perform(get("/internal/operator"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error.code").value("UNAUTHORIZED"));
         mvc.perform(fromGateway(get("/internal/operator"), USER, "USER"))
@@ -394,6 +396,12 @@ class InternalAuthFilterTest {
         @RequireAccountType(AccountType.OPERATOR)
         @GetMapping("/internal/operator")
         Map<String, String> internalOperator() {
+            return Map.of("ok", "true");
+        }
+
+        @PublicAccess
+        @GetMapping("/internal/public")
+        Map<String, String> internalPublic() {
             return Map.of("ok", "true");
         }
 
